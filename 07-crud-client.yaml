@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pg-crud-client
+  namespace: psc
+spec:
+  restartPolicy: Always
+  containers:
+    - name: psql
+      image: postgres:16
+      command: ["bash", "-lc", "sleep infinity"]
+      env:
+        - name: PGDATABASE
+          valueFrom:
+            secretKeyRef:
+              name: postgres-auth
+              key: POSTGRES_DB
+        - name: PGUSER
+          valueFrom:
+            secretKeyRef:
+              name: postgres-auth
+              key: POSTGRES_USER
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres-auth
+              key: POSTGRES_PASSWORD

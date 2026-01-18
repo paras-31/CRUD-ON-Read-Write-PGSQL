@@ -1,0 +1,56 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-replica-config
+  namespace: psc
+data:
+  00-replica-entrypoint.sh: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    # Behavior:
+    # - If this pod is replica-0, it clones from the primary.
+    # - If this pod is replica-1, it clones from replica-0 (cascading).
+
+    ordinal="${HOSTNAME##*-}"
+
+    if [[ "$ordinal" == "0" ]]; then
+      upstream_host="postgres-primary-0.postgres-primary.psc.svc.cluster.local"
+      upstream_slot="replica0_slot"
+    else
+      upstream_host="postgres-replica-0.postgres-replica.psc.svc.cluster.local"
+      upstream_slot=""
+    fi
+
+    if [[ ! -s "$PGDATA/PG_VERSION" ]]; then
+      echo "[$HOSTNAME] Initializing replica from $upstream_host"
+      rm -rf "$PGDATA"/*
+
+      export PGPASSWORD="$REPLICATION_PASSWORD"
+      # Base backup. -R writes primary_conninfo + standby.signal.
+      pg_basebackup \
+        -h "$upstream_host" \
+        -U "$REPLICATION_USER" \
+        -D "$PGDATA" \
+        -Fp -Xs -P -R
+
+      # If we cloned from another standby, we may have inherited its recovery settings.
+      # Normalize to a single upstream (this pod's upstream_host).
+      if [[ -f "$PGDATA/postgresql.auto.conf" ]]; then
+        sed -i '/^primary_conninfo =/d; /^primary_slot_name =/d' "$PGDATA/postgresql.auto.conf" || true
+      fi
+      echo "primary_conninfo = 'host=$upstream_host port=5432 user=$REPLICATION_USER password=$REPLICATION_PASSWORD'" >> "$PGDATA/postgresql.auto.conf"
+
+      if [[ -n "$upstream_slot" ]]; then
+        echo "primary_slot_name = '$upstream_slot'" >> "$PGDATA/postgresql.auto.conf"
+      fi
+
+      # Ensure replicas can serve reads.
+      cat >> "$PGDATA/postgresql.conf" <<'EOF'
+    hot_standby = on
+    listen_addresses = '*'
+    EOF
+    fi
+
+    export PATH="/usr/lib/postgresql/16/bin:$PATH"
+    exec docker-entrypoint.sh postgres

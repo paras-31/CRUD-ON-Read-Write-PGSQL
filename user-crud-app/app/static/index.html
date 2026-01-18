@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>User CRUD App</title>
+    <style>
+      body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 24px; }
+      h1 { margin: 0 0 12px; }
+      .row { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+      .card { border: 1px solid #ddd; border-radius: 8px; padding: 16px; min-width: 320px; }
+      label { display: block; font-size: 14px; margin-top: 10px; }
+      input { width: 100%; padding: 8px; box-sizing: border-box; }
+      button { padding: 8px 12px; margin-top: 12px; cursor: pointer; }
+      table { border-collapse: collapse; width: 100%; }
+      th, td { border-bottom: 1px solid #eee; padding: 8px; text-align: left; vertical-align: middle; }
+      .actions button { margin-right: 8px; }
+      .muted { color: #666; font-size: 13px; }
+      img.avatar { width: 36px; height: 36px; object-fit: cover; border-radius: 6px; border: 1px solid #eee; }
+      .error { color: #b00020; }
+      .ok { color: #0a7a1f; }
+    </style>
+  </head>
+  <body>
+    <h1>User CRUD</h1>
+    <div class="muted">Add, read, update, delete users. Optional avatar image upload.</div>
+
+    <div id="msg" class="muted" style="margin-top: 12px;"></div>
+
+    <div class="row" style="margin-top: 16px;">
+      <div class="card">
+        <h2 style="margin: 0 0 8px;">Form</h2>
+        <div class="muted">Select a user to edit, or create a new one.</div>
+
+        <input type="hidden" id="userId" />
+
+        <label>Name</label>
+        <input id="name" placeholder="Jane Doe" />
+
+        <label>Email</label>
+        <input id="email" placeholder="jane@example.com" />
+
+        <label>Avatar (optional image)</label>
+        <input id="avatar" type="file" accept="image/*" />
+
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+          <button id="createBtn">Create</button>
+          <button id="updateBtn" disabled>Update</button>
+          <button id="clearBtn" type="button">Clear</button>
+        </div>
+      </div>
+
+      <div class="card" style="flex: 1; min-width: 520px;">
+        <div style="display:flex; align-items:center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+          <h2 style="margin: 0;">Users</h2>
+          <button id="refreshBtn" type="button">Refresh</button>
+        </div>
+
+        <div style="overflow:auto; margin-top: 10px;">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Avatar</th>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="usersTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const msgEl = document.getElementById('msg');
+      const usersTbody = document.getElementById('usersTbody');
+      const userIdEl = document.getElementById('userId');
+      const nameEl = document.getElementById('name');
+      const emailEl = document.getElementById('email');
+      const avatarEl = document.getElementById('avatar');
+      const createBtn = document.getElementById('createBtn');
+      const updateBtn = document.getElementById('updateBtn');
+      const clearBtn = document.getElementById('clearBtn');
+      const refreshBtn = document.getElementById('refreshBtn');
+
+      function setMsg(text, kind = 'muted') {
+        msgEl.className = kind;
+        msgEl.textContent = text;
+      }
+
+      function clearForm() {
+        userIdEl.value = '';
+        nameEl.value = '';
+        emailEl.value = '';
+        avatarEl.value = '';
+        updateBtn.disabled = true;
+      }
+
+      async function api(path, opts) {
+        const res = await fetch(path, opts);
+        let body;
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('application/json')) body = await res.json();
+        else body = await res.text();
+
+        if (!res.ok) {
+          const detail = body?.detail || body || `HTTP ${res.status}`;
+          throw new Error(detail);
+        }
+        return body;
+      }
+
+      function renderUsers(users) {
+        usersTbody.innerHTML = '';
+        for (const u of users) {
+          const tr = document.createElement('tr');
+
+          const avatarHtml = u.avatar_url ? `<img class="avatar" src="${u.avatar_url}" alt="avatar" />` : '';
+
+          tr.innerHTML = `
+            <td>${u.id}</td>
+            <td>${avatarHtml}</td>
+            <td>${u.name}</td>
+            <td>${u.email}</td>
+            <td class="actions">
+              <button data-action="select" data-id="${u.id}">Select</button>
+              <button data-action="delete" data-id="${u.id}">Delete</button>
+            </td>
+          `;
+          usersTbody.appendChild(tr);
+        }
+      }
+
+      async function refresh() {
+        const users = await api('/api/users');
+        renderUsers(users);
+      }
+
+      async function selectUser(id) {
+        const u = await api(`/api/users/${id}`);
+        userIdEl.value = u.id;
+        nameEl.value = u.name;
+        emailEl.value = u.email;
+        avatarEl.value = '';
+        updateBtn.disabled = false;
+      }
+
+      async function createUser() {
+        const fd = new FormData();
+        fd.append('name', nameEl.value);
+        fd.append('email', emailEl.value);
+        if (avatarEl.files && avatarEl.files[0]) fd.append('avatar', avatarEl.files[0]);
+
+        const u = await api('/api/users', { method: 'POST', body: fd });
+        setMsg(`Created user #${u.id}`, 'ok');
+        clearForm();
+        await refresh();
+      }
+
+      async function updateUser() {
+        const id = userIdEl.value;
+        if (!id) return;
+
+        const fd = new FormData();
+        if (nameEl.value) fd.append('name', nameEl.value);
+        if (emailEl.value) fd.append('email', emailEl.value);
+        if (avatarEl.files && avatarEl.files[0]) fd.append('avatar', avatarEl.files[0]);
+
+        const u = await api(`/api/users/${id}`, { method: 'PUT', body: fd });
+        setMsg(`Updated user #${u.id}`, 'ok');
+        clearForm();
+        await refresh();
+      }
+
+      async function deleteUser(id) {
+        await api(`/api/users/${id}`, { method: 'DELETE' });
+        setMsg(`Deleted user #${id}`, 'ok');
+        if (userIdEl.value === String(id)) clearForm();
+        await refresh();
+      }
+
+      usersTbody.addEventListener('click', async (e) => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        const action = btn.dataset.action;
+        const id = btn.dataset.id;
+
+        try {
+          setMsg('Working...');
+          if (action === 'select') await selectUser(id);
+          if (action === 'delete') await deleteUser(id);
+          setMsg('Ready.', 'muted');
+        } catch (err) {
+          setMsg(err.message || String(err), 'error');
+        }
+      });
+
+      createBtn.addEventListener('click', async () => {
+        try {
+          setMsg('Creating...');
+          await createUser();
+        } catch (err) {
+          setMsg(err.message || String(err), 'error');
+        }
+      });
+
+      updateBtn.addEventListener('click', async () => {
+        try {
+          setMsg('Updating...');
+          await updateUser();
+        } catch (err) {
+          setMsg(err.message || String(err), 'error');
+        }
+      });
+
+      clearBtn.addEventListener('click', () => {
+        clearForm();
+        setMsg('Cleared.', 'muted');
+      });
+
+      refreshBtn.addEventListener('click', async () => {
+        try {
+          setMsg('Refreshing...');
+          await refresh();
+          setMsg('Ready.', 'muted');
+        } catch (err) {
+          setMsg(err.message || String(err), 'error');
+        }
+      });
+
+      (async () => {
+        try {
+          setMsg('Loading...');
+          await refresh();
+          setMsg('Ready.', 'muted');
+        } catch (err) {
+          setMsg(err.message || String(err), 'error');
+        }
+      })();
+    </script>
+  </body>
+</html>

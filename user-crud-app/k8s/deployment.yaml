@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-crud-app
+  namespace: psc
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: user-crud-app
+  template:
+    metadata:
+      labels:
+        app: user-crud-app
+    spec:
+      containers:
+        - name: app
+          image: paraskamboj/postgressuserapp:v1
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8000
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          env:
+            - name: DB_DRIVER
+              value: postgres
+            - name: PGHOST
+              value: postgres-write.psc.svc.cluster.local
+            - name: PGHOST_READ
+              value: postgres-read.psc.svc.cluster.local
+            - name: PGPORT
+              value: "5432"
+            - name: PGPORT_READ
+              value: "5432"
+            - name: PGDATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-auth
+                  key: POSTGRES_DB
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-auth
+                  key: POSTGRES_USER
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-auth
+                  key: POSTGRES_PASSWORD

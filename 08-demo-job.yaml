@@ -1,0 +1,53 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pg-replication-demo
+  namespace: psc
+spec:
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: demo
+          image: postgres:16
+          env:
+            - name: PGDATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-auth
+                  key: POSTGRES_DB
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-auth
+                  key: POSTGRES_USER
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-auth
+                  key: POSTGRES_PASSWORD
+          command:
+            - bash
+            - -lc
+            - |
+              set -euo pipefail
+              echo "Creating table + inserting row on primary (write svc)"
+              psql -h postgres-write -v ON_ERROR_STOP=1 <<'SQL'
+              CREATE TABLE IF NOT EXISTS demo_items (
+                id bigserial PRIMARY KEY,
+                note text NOT NULL,
+                created_at timestamptz NOT NULL DEFAULT now()
+              );
+              INSERT INTO demo_items(note) VALUES ('hello from primary');
+              SELECT count(*) AS primary_count FROM demo_items;
+              SQL
+
+              echo "Waiting briefly for replication..."
+              sleep 5
+
+              echo "Reading from replicas (read svc)"
+              psql -h postgres-read -v ON_ERROR_STOP=1 <<'SQL'
+              SELECT count(*) AS replica_count FROM demo_items;
+              SELECT * FROM demo_items ORDER BY id DESC LIMIT 5;
+              SQL
